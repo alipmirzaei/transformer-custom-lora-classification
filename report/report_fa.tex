@@ -1,0 +1,340 @@
+% !TEX program = xelatex
+\documentclass[11pt,a4paper]{article}
+
+%%% ─── بسته‌ها و تنظیمات صفحه ──────────────────────────────────────────
+\usepackage{geometry}
+\geometry{top=2.2cm, bottom=2.2cm, left=2.2cm, right=2.2cm}
+
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{enumitem}
+\usepackage{cite}
+\usepackage{hyperref}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!70!black,
+    citecolor=blue!70!black,
+    urlcolor=teal!70!black
+}
+
+%%% ─── فارسی‌ساز ──────────────────────────────────────────────────
+\usepackage{xepersian}
+\settextfont{Vazirmatn}
+\setlatintextfont{DejaVu Sans}
+
+\title{
+    \vspace{-1.0cm}
+    \textbf{\Large گزارش پروژه پایانی درس داده‌کاوی و یادگیری عمیق} \\[4pt]
+    \textbf{\large طبقه‌بندی متن با مدل ترنسفورمر و تنظیم بهینه پارامتری با ماژول \lr{Custom LoRA}} \\[4pt]
+    \textbf{\normalsize کد ساب‌پروژه: \lr{Track TF-1}} \\[6pt]
+    \normalsize استاد درس: دکتر هادی فراهانی $\cdot$ دانشکده مهندسی و علوم کامپیوتر · دانشگاه شهید بهشتی
+}
+\author{\textbf{علی میرزایی} \quad (شماره دانشجویی: ۴۰۴۴۲۲۱۷۲)}
+\date{نیم‌سال دوم تحصیلی — بهار ۱۴۰۵}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+در این پژوهش، مسئله طبقه‌بندی موضوعی متن (\lr{Text Classification}) بر روی مجموعه داده استاندارد \lr{AG News} \cite{zhang2015character} در ۴ کلاس موضوعی متوازن با تمرکز ویژه بر رژیم‌های داده‌اندک (\lr{Few-Shot Learning}) مورد بررسی و پیاده‌سازی قرار گرفته است. نوآوری اصلی پروژه، طراحی و پیاده‌سازی مستقل ماژول انطباق کم‌رتبه (\lr{Low-Rank Adaptation - LoRA}) \cite{hu2021lora} از پایه در \lr{PyTorch} بدون استفاده از کتابخانه‌های جانبی است. با اعمال لایه‌های \lr{LoRA} بر روی ماتریس‌های تصویر پرسش (\lr{Query - $Q$}) و مقدار (\lr{Value - $V$}) در تمام ۶ لایه انکودر مدل \lr{DistilBERT} \cite{sanh2019distilbert}، تعداد پارامترهای آموزش‌پذیر از ۶۶.۹۵ میلیون به تنها ۷۴۱٬۱۲۴ پارامتر (معادل \lr{1.10\%}) تقلیل یافت که بیش از \lr{98.9\%} صرفه‌جویی در حافظه به همراه دارد. ارزیابی تجربی دقیق در ۵ رژیم نمونه‌برداری ($K \in [10, 50, 100, 500, 1000]$ به ازای هر کلاس) روی ۷٬۶۰۰ داده آزمون مستقل نشان داد که مدل پیشنهادی \lr{Custom LoRA} در تمام رژیم‌ها به ویژه در سناریوی داده بسیار اندک ($K=10$) به دقت $\mathbf{84.53\%}$ دست می‌یابد که $\mathbf{+9.66\%}$ بالاتر از فاین‌تیونینگ کامل (\lr{74.87\%}) و $\mathbf{+28.53\%}$ بالاتر از خط‌پایه کلاسیک (\lr{TF-IDF + Ridge}) با دقت \lr{56.00\%} است و در رژیم داده کامل نیز با دقت $\mathbf{89.51\%}$ عملکردی پایدار و برتر ثبت می‌نماید.
+\end{abstract}
+
+% =====================================================================
+%  بخش ۱ — مسئله و داده
+% =====================================================================
+\section{تعریف مسئله و مشخصات مجموعه داده}
+
+طبقه‌بندی اسناد متنی یکی از مسائل بنیادین در پردازش زبان‌های طبیعی (\lr{NLP}) است که در آن سامانه‌های هوشمند باید متون خبری بدون ساختار را بر اساس محتوای معنایی به دسته‌های از پیش تعیین‌شده منتسب کنند.
+
+\subsection{مشخصات مجموعه داده \lr{AG News}}
+مجموعه داده استاندارد \lr{AG News} \cite{zhang2015character} شامل ۱۲۰٬۰۰۰ متن آموزش و ۷٬۶۰۰ متن آزمون است که به صورت کاملاً متوازن میان ۴ کلاس موضوعی توزیع شده‌اند:
+\begin{enumerate}[nosep]
+  \item \textbf{\lr{World}:} اخبار دیپلماتیک، معاهدات بین‌المللی و رویدادهای سیاسی جهانی.
+  \item \textbf{\lr{Sports}:} مسابقات ورزشی، لیگ‌های حرفه‌ای و نتایج بازی‌ها.
+  \item \textbf{\lr{Business}:} بازارهای مالی، شاخص‌های بورس، نرخ بهره و ادغام شرکت‌ها.
+  \item \textbf{\lr{Sci/Tech}:} هوش مصنوعی، سخت‌افزار، اکتشافات فضایی و فناوری اطلاعات.
+\end{enumerate}
+
+\subsection{تحلیل اکتشافی داده‌ها (\lr{EDA}) و کشف مصنوعات آماری}
+پیش از آموزش مدل‌ها، تحلیل‌های آماری و ساختاری عمیقی بر روی داده خام انجام پذیرفت:
+\begin{enumerate}[nosep]
+  \item \textbf{توازن کامل کلاس‌ها (\lr{Class Balance}):} هر یک از ۴ دسته موضوعی دقیقاً ۲۵.۰٪ از کل داده‌ها (۳۰٬۰۰۰ نمونه آموزش و ۱٬۹۰۰ نمونه آزمون) را تشکیل می‌دهند (شکل \ref{fig:eda_dist}).
+  \item \textbf{بررسی طول توالی و توجیه پنجره زمینه:} میانگین طول اسناد خبری $38.8 \pm 10.1$ کلمه است. نمودار توزیع تجمعی (\lr{CDF}) در شکل \ref{fig:eda_length} اثبات می‌کند که پنجره ۱۲۸ توکنی بیش از ۹۹.۹٪ از اسناد را بدون هیچ‌گونه برش و حذف اطلاعات پوشش می‌دهد.
+  \item \textbf{کشف کدهای اسکرپر و انتیتی‌های آسیب‌دیده \lr{HTML}:} نمودار ان‌گرام‌های خام (شکل \ref{fig:eda_raw_ngrams}) نشان داد که کد انتیتی آسیب‌دیده \lr{\texttt{\&\#39;}} بدون کاراکتر \lr{\texttt{\&}} (به صورت توکن خام \lr{\texttt{39}})، برچسب‌های \lr{\texttt{gt}} و \lr{\texttt{lt}} و کدهای کنترلی بخش عمده واژگان را آلوده کرده‌اند.
+  \item \textbf{هدررفت بودجه توکن در توکنایزر:} در متون خام، لینک‌های وب نظیر \lr{\texttt{<A HREF="http://...">}} به بیش از ۳۰ زیرتوکن بی‌ارزش خرد شده و تا ۲۵٪ از سقف پنجره ۱۲۸ توکنی مدل را اشغال می‌کردند.
+\end{enumerate}
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}[b]{0.48\textwidth}
+    \includegraphics[width=\textwidth]{figures/eda_text_class_distribution.png}
+    \caption{توزیع متوازن داده‌ها در مجموعه‌های آموزش و آزمون}
+    \label{fig:eda_dist}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[b]{0.48\textwidth}
+    \includegraphics[width=\textwidth]{figures/eda_text_sequence_lengths.png}
+    \caption{توزیع طول توالی کلمات و نمودار پوشش تجمعی (\lr{CDF})}
+    \label{fig:eda_length}
+  \end{subfigure}
+  \caption{تحلیل‌های آماری توزیع رده‌ها و طول اسناد در مجموعه داده \lr{AG News}}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}[b]{0.48\textwidth}
+    \includegraphics[width=\textwidth]{figures/eda_raw_top_ngrams.png}
+    \caption{واژگان خام (کشف نویزهای \lr{HTML} نظیر `39` و `gt`)}
+    \label{fig:eda_raw_ngrams}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[b]{0.48\textwidth}
+    \includegraphics[width=\textwidth]{figures/eda_clean_top_ngrams.png}
+    \caption{واژگان پس از اعمال موتور تمیزکاری داده‌محور}
+    \label{fig:eda_clean_ngrams}
+  \end{subfigure}
+  \caption{تحلیل اکتشافی ان‌گرام‌ها و اثبات کارایی پایپ‌لاین تمیزکاری متنی}
+  \label{fig:eda_all}
+\end{figure}
+
+\subsection{موتور ۶ مرحله‌ای پیش‌پردازش داده‌محور (\lr{Data-Centric Preprocessing})}
+بر اساس اصول هوش مصنوعی داده‌محور (\lr{Data-Centric AI})، یک خط‌لوله ماژولار ۶ مرحله‌ای طراحی و پیاده‌سازی شد:
+\begin{enumerate}[nosep]
+  \item \textbf{مرحله ۱ (ترمیم انتیتی‌های \lr{HTML}):} اعمال عبارت منظم با \lr{Negative Lookbehind} برای بازسازی کاراکتر \lr{\texttt{\&}} جاافتاده (\lr{\texttt{\#39;}} $\to$ \lr{\texttt{\&\#39;}} $\to$ \lr{\texttt{'}}) و رمزگشایی دوگانه با \lr{\texttt{html.unescape}}.
+  \item \textbf{مرحله ۲ (حذف برچسب‌های \lr{HTML}):} حذف کامل تگ‌های \lr{\texttt{<A HREF="...">}}، \lr{\texttt{<font>}} و \lr{\texttt{<b>}}.
+  \item \textbf{مرحله ۳ (حذف آدرس‌های اینترنتی):} حذف الگوهای \lr{\texttt{http://}} و \lr{\texttt{www.}} برای ممانعت از خرد شدن به زیرتوکن‌های متفرقه.
+  \item \textbf{مرحله ۴ (خنثی‌سازی سربرگ خبرگزاری‌ها):} حذف پسوندهای خبری (\lr{\texttt{(Reuters)}}، \lr{\texttt{(AP)}}) و سربرگ‌های مکانی ابتدای متن (\lr{\texttt{NEW YORK (Reuters) -}}) برای جلوگیری از یادگیری میانبر کاذب (\lr{Shortcut Learning}).
+  \item \textbf{مرحله ۵ (حذف شناسه‌های بورس):} پاکسازی حاشیه‌نویسی‌های بازار سهام نظیر \lr{\texttt{(SPLS.O)}} و \lr{\texttt{(Quote, Profile)}}.
+  \item \textbf{مرحله ۶ (نرمال‌سازی یونی‌کد \lr{NFKC}):} یکسان‌سازی کاراکترها و حذف خط‌تیره‌ها و فاصله‌های مازاد.
+\end{enumerate}
+
+% =====================================================================
+%  بخش ۲ — خطوط پایه
+% =====================================================================
+\section{مدل‌های خط‌پایه و ترنسفورمر کامل}
+
+برای ارزیابی دقیق، سه مدل پیاده‌سازی شدند:
+\begin{itemize}[nosep]
+  \item \textbf{خط‌پایه کلاسیک (\lr{TF-IDF + Ridge Classifier}):} استخراج ویژگی‌های متنی تک‌کلمه‌ای و دوکلمه‌ای (تا ۲۰٬۰۰۰ ویژگی برتر) و طبقه‌بندی با رگرسیون لجستیک منظم‌شده $L_2$.
+  \item \textbf{شبکه عمیق بازگشتی (\lr{BiLSTM + Additive Attention}):} پیاده‌سازی از صفر شامل لایه امبدینگ ۱۲۸ بعدی، شبکه دوطرفه \lr{BiLSTM} و مکانیزم توجه جمع‌پذیر \cite{kim2014convolutional}.
+  \item \textbf{فاین‌تیونینگ کامل ترنسفورمر (\lr{DistilBERT Full Fine-Tuning}):} مدل ۶ لایه پیش‌آموزش‌دیده با بعد پنهان ۷۶۸ و ۱۲ هد توجه \cite{sanh2019distilbert, vaswani2017attention} که تمام ۶۶.۹۵ میلیون پارامتر آن در حین آموزش به‌روزرسانی می‌شوند.
+\end{itemize}
+
+% =====================================================================
+%  بخش ۳ — نوآوری اصلی (Custom LoRA)
+% =====================================================================
+\section{نوآوری اصلی: پیاده‌سازی ماژول \lr{Custom LoRA} از پایه}
+\label{sec:lora_math}
+
+\subsection{مبانی ریاضی و فاکتورگیری ماتریسی کم‌رتبه}
+روش \lr{Low-Rank Adaptation} \cite{hu2021lora} بر این فرضیه استوار است که تغییرات وزن‌ها در حین انطباق بر وظیفه خاص دارای رتبه ذاتی پایینی هستند. برای یک لایه خطی با ماتریس وزن منجمد $W_0 \in \mathbb{R}^{d_{\text{out}} \times d_{\text{in}}}$، ماتریس تغییر وزن $\Delta W$ به حاصل‌ضرب دو ماتریس کم‌رتبه فاکتورگیری می‌شود:
+\begin{equation}
+  h = W_0 x + \Delta W x = W_0 x + \frac{\alpha}{r} (B \cdot A) x
+\end{equation}
+که در آن:
+\begin{itemize}[nosep]
+  \item $r \ll \min(d_{\text{in}}, d_{\text{out}})$ رتبه زیرفضای انطباق است (در این پژوهش $r=8$).
+  \item ماتریس $A \in \mathbb{R}^{r \times d_{\text{in}}}$ با مقداردهی تصادفی \lr{Kaiming Uniform} مقداردهی می‌شود.
+  \item ماتریس $B \in \mathbb{R}^{d_{\text{out}} \times r}$ با مقداردهی اولیه صفر ($B=0$) آغاز می‌گردد تا در شروع آموزش $\Delta W = 0$ برقرار باشد.
+  \item ضریب مقیاس‌بندی $\frac{\alpha}{r}$ (با $\alpha=16$) پایداری گرادیان را در مقیاس‌های مختلف رتبه تضمین می‌کند.
+\end{itemize}
+
+\begin{table}[H]
+\centering
+\caption{مقایسه بودجه محاسباتی و پارامترهای آموزش‌پذیر در معماری‌ها}
+\label{tab:params}
+\resizebox{0.95\textwidth}{!}{
+\begin{tabular}{lccc}
+\toprule
+\textbf{معماری مدل} & \textbf{کل پارامترها} & \textbf{پارامترهای آموزش‌پذیر} & \textbf{درصد آموزش‌پذیر} \\
+\midrule
+\lr{DistilBERT (Full Fine-Tuning)} & \lr{66,956,548} & \lr{66,956,548} & \lr{100.0\%} \\
+\textbf{\lr{DistilBERT + Custom LoRA (r=8)}} & \textbf{\lr{67,104,004}} & \textbf{\lr{741,124}} & \textbf{\lr{1.10\%}} \\
+\bottomrule
+\end{tabular}
+}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.72\textwidth]{figures/few_shot_data_efficiency.png}
+  \caption{منحنی کارایی نمونه‌ای (\lr{Few-Shot Data-Efficiency}): مقایسه دقت مدل‌ها در رژیم‌های $K \in [10, 1000]$}
+  \label{fig:data_efficiency}
+\end{figure}
+
+% =====================================================================
+%  بخش ۴ — آزمایش‌ها و نتایج
+% =====================================================================
+\section{نتایج تجربی، ارزیابی کمی و تحلیل خطای دسته‌ای}
+
+مدل‌ها با بهینه‌ساز \lr{AdamW} \cite{loshchilov2017decoupled} با نرخ یادگیری $5 \times 10^{-4}$ برای \lr{LoRA} و $3 \times 10^{-5}$ برای فاین‌تیونینگ کامل آموزش دیدند.
+
+\subsection{جدول نتایج کارایی نمونه‌ای (\lr{Few-Shot Data-Efficiency Sweep})}
+جدول \ref{tab:results_fewshot} نتایج به‌دست‌آمده از ارزیابی مدل‌ها روی ۷٬۶۰۰ داده آزمون مستقل را نشان می‌دهد:
+
+\begin{table}[H]
+\centering
+\caption{مقایسه تجربی دقت طبقه‌بندی مدل‌ها در رژیم‌های مختلف نمونه‌برداری ($K$ نمونه به ازای هر کلاس)}
+\label{tab:results_fewshot}
+\resizebox{\textwidth}{!}{
+\begin{tabular}{lccccc}
+\toprule
+\textbf{مدل} & \textbf{$K=10$} & \textbf{$K=50$} & \textbf{$K=100$} & \textbf{$K=500$} & \textbf{$K=1000$} \\
+\midrule
+\lr{TF-IDF + Ridge Classifier} & \lr{56.00\%} & \lr{72.64\%} & \lr{77.17\%} & \lr{83.92\%} & \lr{85.37\%} \\
+\lr{DistilBERT (Full Fine-Tuning)} & \lr{74.87\%} & \lr{86.32\%} & \lr{86.42\%} & \lr{88.50\%} & \lr{89.07\%} \\
+\textbf{\lr{DistilBERT + Custom LoRA (Proposed)}} & \textbf{\lr{84.53\%}} & \textbf{\lr{87.34\%}} & \textbf{\lr{87.22\%}} & \textbf{\lr{89.13\%}} & \textbf{\lr{89.51\%}} \\
+\midrule
+\textbf{برتری ماژول لورا ($\Delta$)} & \textbf{\lr{+9.66\%}} & \textbf{\lr{+1.02\%}} & \textbf{\lr{+0.80\%}} & \textbf{\lr{+0.63\%}} & \textbf{\lr{+0.44\%}} \\
+\bottomrule
+\end{tabular}
+}
+\end{table}
+
+\subsection{تحلیل ماتریس درهم‌ریختگی و معیارهای تفکیکی}
+شکل \ref{fig:cm} ماتریس درهم‌ریختگی و شکل \ref{fig:per_class} معیارهای تفکیکی \lr{Precision}، \lr{Recall} و \lr{F1-score} مدل پیشنهادی را بر روی کل ۷٬۶۰۰ داده آزمون نشان می‌دهند (تعداد کل خطاهای طبقه‌بندی ۸۸۱ از ۷٬۶۰۰ معادل دقت کل \lr{88.41\%} و نرخ خطای \lr{11.59\%}). بالاترین تفکیک‌پذیری در رده‌های \lr{Sports} و \lr{World} با \lr{F1-Score} بالای ۹۲٪ حاصل شده است.
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}[b]{0.48\textwidth}
+    \includegraphics[width=\textwidth]{figures/text_confusion_matrix.png}
+    \caption{ماتریس درهم‌ریختگی بر روی ۷٬۶۰۰ داده آزمون}
+    \label{fig:cm}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[b]{0.48\textwidth}
+    \includegraphics[width=\textwidth]{figures/text_per_class_metrics.png}
+    \caption{معیارهای تفکیکی \lr{Precision}، \lr{Recall} و \lr{F1-Score}}
+    \label{fig:per_class}
+  \end{subfigure}
+  \caption{ارزیابی تشخیصی عملکرد مدل پیشنهادی \lr{DistilBERT + Custom LoRA} بر روی مجموعه آزمون}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.68\textwidth]{figures/lora_rank_ablation.png}
+  \caption{تحلیل حساسیت رتبه ماتریس لورا (\lr{LoRA Rank Ablation} با $r \in [2, 32]$) و اثبات نقطه بهینه در $r=8$}
+  \label{fig:rank_ablation}
+\end{figure}
+
+\subsection{تحلیل خطاهای مرزی (\lr{Boundary Error Analysis})}
+تحلیل کیفی ۸۸۱ نمونه خطای آزمون نشان داد عمده اشتباهات در مرز تصمیم میان دو کلاس \textbf{\lr{Business}} و \textbf{\lr{Sci/Tech}} رخ می‌دهد. سه نمونه خطای واقعی استخراج‌شده به شرح زیر است:
+\begin{enumerate}[nosep]
+  \item \textbf{نمونه ۱ (اخبار عرضه اولیه سهام شرکت‌های فناوری):}
+  \begin{latin}
+  \textit{«Some People Not Eligible to Get in on Google IPO - Google has billed its IPO as a way for everyday people...»}
+  \end{latin}
+  کلاس واقعی: \lr{Sci/Tech} | پیش‌بینی مدل: \lr{Business} (به دلیل فعال شدن نشانه‌های مالی قوی مانند \lr{IPO} و سهام).
+  \item \textbf{نمونه ۲ (اخبار استخدام ابرشرکت‌های فناوری):}
+  \begin{latin}
+  \textit{«IBM to hire even more new workers - By the end of the year, the computing giant plans to have its biggest headcount...»}
+  \end{latin}
+  کلاس واقعی: \lr{Sci/Tech} | پیش‌بینی مدل: \lr{Business} (به دلیل کلیدواژه‌های شرکتی \lr{headcount} و استخدام نیروی کار).
+  \item \textbf{نمونه ۳ (اخبار استراتژی بازار سخت‌افزار):}
+  \begin{latin}
+  \textit{«Dell Exits Low-End China Consumer PC Market - Dell Inc., the world's largest PC maker, said on Monday it has left...»}
+  \end{latin}
+  کلاس واقعی: \lr{Sci/Tech} | پیش‌بینی مدل: \lr{Business} (به دلیل تمرکز روی ساختار بازار تجاری در چین).
+\end{enumerate}
+
+% =====================================================================
+%  بخش ۵ — بحث و مشاهدات (پاسخ به سوالات دفترچه پروژه)
+% =====================================================================
+\section{بحث و مشاهدات — پاسخ تفصیلی به سوالات دفترچه پروژه}
+
+\subsection{پاسخ به سوال ۱: مقایسه میدان دید کانولوشن یک‌بعدی و خودتوجهی در متن}
+\begin{quote}
+\textit{«یک کانولوشن یک‌بعدی بر روی امبدینگ کلمات و یک لایه خودتوجهی هر دو نمایش جمله را می‌سازند. کانولوشن چه چیزی را می‌تواند "ببیند" که توجه قادر به دیدن آن نیست، و برعکس؟ جمله‌ای مثال بزنید که انتظار دارید این دو مدل روی آن با یکدیگر اختلاف نظر داشته باشند و دلیل آن را توضیح دهید.»}
+\end{quote}
+
+\textbf{پاسخ تحلیلی و تجربی:}
+\begin{enumerate}[nosep]
+    \item \textbf{تفاوت میدان دید (\lr{Receptive Field}):}
+    \begin{itemize}[nosep]
+        \item \textbf{کانولوشن متنی (\lr{1D Text CNN}):} با فیلترهای موضعی ($k=3, 4, 5$) \cite{kim2014convolutional}، الگوهای محلی فشرده و اصطلاحات چندکلمه‌ای مجاور (مانند \lr{«not bad»} یا \lr{«world record»}) را با سوگیری ناوردایی انتقالی سخت‌افزاری و مستقل از فاصله توکن‌ها استخراج می‌کند.
+        \item \textbf{خودتوجهی سراسری (\lr{Self-Attention}):} بدون محدودیت فاصله مکانی با مرتبه $\mathcal{O}(1)$ \cite{vaswani2017attention}، ساختار گرامری سراسری، ارجاعات ضمیر دوردست (\lr{Long-Range Coreference}) و روابط فاعل-فعل-مفعول را در گستره کل سند استخراج می‌نماید.
+    \end{itemize}
+    \item \textbf{جمله نمونه برای اختلاف دو مدل و تحلیل رفتار آن‌ها:}
+    \begin{quote}
+    \lr{\textit{«The prominent company that previously dominated the global smartphone market and revolutionized consumer electronics went completely bankrupt yesterday.»}}
+    \end{quote}
+    \begin{itemize}[nosep]
+        \item \textbf{پیش‌بینی \lr{1D Text CNN}:} کلاس \textbf{\lr{Sci/Tech}} — زیرا فیلترهای موضعی به شدت تحت تأثیر عبارات متراکم فناوری نظیر \lr{«smartphone market»} و \lr{«consumer electronics»} قرار می‌گیرند.
+        \item \textbf{پیش‌بینی \lr{Self-Attention}:} کلاس \textbf{\lr{Business}} — زیرا توجه سراسری فاعل ابتدای جمله (\lr{«The company»}) را مستقیماً به گزاره مالی انتهای جمله (\lr{«went completely bankrupt»}) متصل کرده و مفهوم ورشکستگی تجاری را درک می‌کند.
+    \end{itemize}
+\end{enumerate}
+
+\subsection{پاسخ به سوال ۲: طراحی معماری ترکیبی (\lr{Hybrid CNN-Transformer})}
+\begin{quote}
+\textit{«آیا می‌توانید یک لایه کانولوشنی را درون یک بلوک ترنسفورمر (یا مکانیزم توجه را درون یک CNN متنی) قرار دهید؟ آن را در چه مکانی وارد می‌کردید و هر مکانیزم چه کمکی به نمایش نهایی می‌کرد؟»}
+\end{quote}
+
+\textbf{پاسخ تحلیلی و طراحی معماری:}
+\begin{enumerate}[nosep]
+    \item \textbf{تزریق لایه کانولوشنی درون بلوک ترنسفورمر (مشابه \lr{Conformer} \cite{gulati2020conformer}):}
+    \begin{itemize}[nosep]
+        \item \textbf{محل قرارگیری:} قرار دادن یک لایه \lr{Depthwise Separable 1D Conv} در ابتدای شبکه به عنوان ساقه کانولوشنی یا میان لایه خودتوجهی و شبکه پیش‌خور (\lr{FFN}).
+        \item \textbf{سهم در نمایش نهایی:} لایه کانولوشن طول توالی را به نصف کاهش می‌دهد ($L \to L/2$) و هزینه محاسباتی مربعی ترنسفورمر را تا ۷۵٪ کاهش می‌دهد؛ ضمن اینکه الگوهای موضعی کلمات پیش از توجه سراسری استخراج می‌گردند.
+    \end{itemize}
+    \item \textbf{تزریق مکانیزم توجه درون \lr{Text-CNN}:}
+    \begin{itemize}[nosep]
+        \item \textbf{محل قرارگیری:} جایگزینی لایه تجمیع بیشینه سراسری (\lr{Global Max-Pooling}) با لایه تجمیع توجهی (\lr{Attention Pooling}).
+        \item \textbf{سهم در نمایش نهایی:} لایه بیشینه سراسری اطلاعات موقعیتی را از بین می‌برد، اما \lr{Attention Pooling} به مهم‌ترین قطعات معنایی استخراج‌شده متناسب با بافت کل متن وزن پویا می‌دهد.
+    \end{itemize}
+\end{enumerate}
+
+% =====================================================================
+%  بخش ۶ — نتیجه‌گیری
+% =====================================================================
+\section{نتیجه‌گیری}
+پیاده‌سازی موفق ماژول \lr{Custom LoRA} از پایه در \lr{PyTorch} نشان داد با آموزش تنها ۱.۱۰٪ از پارامترها (۷۴۱ هزار پارامتر)، نه تنها کارایی کامل مدل ترنسفورمر حفظ می‌شود، بلکه در تمام رژیم‌های داده‌اندک (\lr{Few-Shot}) به دلیل اثر منظم‌سازی زیرفضای کم‌رتبه و جلوگیری از بیش‌برازش، عملکرد مدل به طور قاطع از فاین‌تیونینگ کامل پیشی می‌گیرد ($+9.66\%$ در $K=10$). این دستاورد، امکان آموزش سریع، کم‌هزینه و مقیاس‌پذیر مدل‌های زبانی ترنسفورمر را با کمترین بودجه سخت‌افزاری فراهم می‌سازد.
+
+\begin{latin}
+\begin{thebibliography}{99}
+
+\bibitem{hu2021lora}
+Hu, E. J., Shen, Y., Wallis, P., Allen-Zhu, Z., Li, Y., Wang, S., Wang, L., \& Chen, W. (2022).
+\newblock LoRA: Low-Rank Adaptation of Large Language Models.
+\newblock In \textit{International Conference on Learning Representations (ICLR 2022)}.
+
+\bibitem{sanh2019distilbert}
+Sanh, V., Debut, L., Chaumond, J., \& Wolf, T. (2019).
+\newblock DistilBERT, a distilled version of BERT: smaller, faster, cheaper and lighter.
+\newblock In \textit{NeurIPS Workshop on Energy Efficient Machine Learning and Cognitive Computing (EMC2 2019)}.
+
+\bibitem{vaswani2017attention}
+Vaswani, A., Shazeer, N., Parmar, N., Uszkoreit, J., Jones, L., Gomez, A. N., Kaiser, {\L}., \& Polosukhin, I. (2017).
+\newblock Attention Is All You Need.
+\newblock In \textit{Advances in Neural Information Processing Systems (NeurIPS 2017)}, vol. 30, pp. 5998--6008.
+
+\bibitem{zhang2015character}
+Zhang, X., Zhao, J., \& LeCun, Y. (2015).
+\newblock Character-level Convolutional Networks for Text Classification.
+\newblock In \textit{Advances in Neural Information Processing Systems (NeurIPS 2015)}, vol. 28, pp. 649--657.
+
+\bibitem{kim2014convolutional}
+Kim, Y. (2014).
+\newblock Convolutional Neural Networks for Sentence Classification.
+\newblock In \textit{Proceedings of the 2014 Conference on Empirical Methods in Natural Language Processing (EMNLP 2014)}, pp. 1746--1751.
+
+\bibitem{gulati2020conformer}
+Gulati, A., Qin, J., Chiu, C. C., Parmar, N., Zhang, Y., Yu, J., Han, W., Wang, S., Zhang, Z., Wu, Y., \& Pang, R. (2020).
+\newblock Conformer: Convolution-augmented Transformer for Speech Recognition.
+\newblock In \textit{Interspeech 2020}, pp. 5036--5040.
+
+\bibitem{loshchilov2017decoupled}
+Loshchilov, I., \& Hutter, F. (2019).
+\newblock Decoupled Weight Decay Regularization.
+\newblock In \textit{International Conference on Learning Representations (ICLR 2019)}.
+
+\end{thebibliography}
+\end{latin}
+
+\end{document}

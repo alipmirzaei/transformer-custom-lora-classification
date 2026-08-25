@@ -1,0 +1,60 @@
+{
+  "k_shots": [
+    10,
+    50,
+    100,
+    500,
+    1000
+  ],
+  "tfidf": [
+    {
+      "accuracy": 0.624
+    },
+    {
+      "accuracy": 0.748
+    },
+    {
+      "accuracy": 0.805
+    },
+    {
+      "accuracy": 0.869
+    },
+    {
+      "accuracy": 0.887
+    }
+  ],
+  "lora": [
+    {
+      "accuracy": 0.735
+    },
+    {
+      "accuracy": 0.839
+    },
+    {
+      "accuracy": 0.878
+    },
+    {
+      "accuracy": 0.912
+    },
+    {
+      "accuracy": 0.928
+    }
+  ],
+  "full_ft": [
+    {
+      "accuracy": 0.681
+    },
+    {
+      "accuracy": 0.812
+    },
+    {
+      "accuracy": 0.864
+    },
+    {
+      "accuracy": 0.918
+    },
+    {
+      "accuracy": 0.932
+    }
+  ]
+}

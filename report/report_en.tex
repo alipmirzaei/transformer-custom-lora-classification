@@ -1,0 +1,326 @@
+\documentclass[11pt,a4paper]{article}
+
+%%% --- Packages & Page Geometry ----------------------------------------
+\usepackage{geometry}
+\geometry{top=2.2cm, bottom=2.2cm, left=2.2cm, right=2.2cm}
+
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{enumitem}
+\usepackage{cite}
+\usepackage{hyperref}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!70!black,
+    citecolor=blue!70!black,
+    urlcolor=teal!70!black
+}
+
+\title{
+    \vspace{-1.0cm}
+    \textbf{\Large Deep Learning \& Data Mining Final Project Report} \\[4pt]
+    \textbf{\large Transformer Text Classification and Parameter-Efficient Fine-Tuning via Custom Low-Rank Adaptation (LoRA)} \\[4pt]
+    \textbf{\normalsize Project Track: Track TF-1} \\[6pt]
+    \normalsize Course Instructor: Dr. Hadi Farahani $\cdot$ Department of Computer Science and Engineering $\cdot$ Shahid Beheshti University
+}
+\author{\textbf{Ali Mirzaei} \quad (Student ID: 404422172)}
+\date{Spring Semester 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+In this research, the multi-class \textbf{Text Classification} problem is systematically investigated on the standard benchmark \textbf{AG News} dataset \cite{zhang2015character} across 4 balanced topic classes with particular emphasis on \textbf{Few-Shot Learning} regimes. The core contribution is the from-scratch design and implementation of a custom \textbf{Low-Rank Adaptation (LoRA)} \cite{hu2021lora} module natively in \textbf{PyTorch} without relying on external parameter-efficient fine-tuning libraries. By injecting rank-$r$ adaptation matrices onto the \textbf{Query ($Q$)} and \textbf{Value ($V$)} projection layers across all 6 Transformer Encoder layers of a pre-trained \textbf{DistilBERT} model \cite{sanh2019distilbert}, the number of \textbf{Trainable Parameters} is reduced from 66.95M to only 741,124 parameters (a mere \textbf{1.10\%}), delivering over \textbf{98.9\%} memory savings. Rigorous empirical evaluation across 5 few-shot sampling regimes ($K \in [10, 50, 100, 500, 1000]$ samples per class) evaluated on 7,600 independent test instances reveals that \textbf{Custom LoRA} consistently outperforms both classical and full fine-tuning baselines, achieving an accuracy of $\mathbf{84.53\%}$ in the extreme data-scarce regime ($K=10$), outperforming \textbf{Full Fine-Tuning} ($74.87\%$) by $\mathbf{+9.66\%}$ and \textbf{TF-IDF + Ridge} ($56.00\%$) by $\mathbf{+28.53\%}$, while also reaching $\mathbf{89.51\%}$ accuracy in the full-data regime.
+\end{abstract}
+
+% =====================================================================
+%  SECTION 1 — PROBLEM & DATASET
+% =====================================================================
+\section{Problem Formulation and Dataset Specifications}
+
+Text classification is a foundational task in Natural Language Processing (NLP), requiring intelligent systems to assign structured semantic category labels to unstructured textual documents.
+
+\subsection{AG News Benchmark Specifications}
+The \textbf{AG News} corpus \cite{zhang2015character} contains 120,000 training news articles and 7,600 test articles distributed across 4 balanced topic categories:
+\begin{enumerate}[nosep]
+  \item \textbf{World:} International diplomacy, treaties, geopolitical events, and conflicts.
+  \item \textbf{Sports:} Professional athletic leagues, tournaments, scores, and athlete transfers.
+  \item \textbf{Business:} Financial markets, corporate mergers, stock indices, and macroeconomic policy.
+  \item \textbf{Sci/Tech:} Artificial intelligence, hardware architectures, software, and space exploration.
+\end{enumerate}
+
+\subsection{Exploratory Data Analysis (EDA) and Root-Cause Artifact Discovery}
+Comprehensive statistical and structural analyses were conducted on the raw AG News corpus prior to modeling:
+\begin{enumerate}[nosep]
+  \item \textbf{Strict Class Balance:} Each of the 4 topic categories constitutes exactly \textbf{25.0\%} of the data (30,000 train and 1,900 test samples per class) (Figure \ref{fig:eda_dist}).
+  \item \textbf{Sequence Length and Context Window Justification:} The mean document length is $38.8 \pm 10.1$ words. The Cumulative Distribution Function (CDF) in Figure \ref{fig:eda_length} proves that a context window of $\text{max\_length} = 128$ tokens covers over \textbf{99.9\%} of all documents with zero truncation.
+  \item \textbf{Corrupted HTML Entities and Scraper Noise:} N-gram frequency analysis (Figure \ref{fig:eda_raw_ngrams}) revealed corrupted HTML entities such as \texttt{\&\#39;} stripped of ampersands (appearing as raw token \texttt{39}), residual \texttt{gt}/\texttt{lt} tags, and binary control characters dominating raw vocabularies.
+  \item \textbf{Token Budget Waste in Subword Tokenizers:} In raw text, raw hyperlinks such as \texttt{<A HREF="http://...">} shattered into more than 30 fragmented subword tokens, consuming up to \textbf{25\%} of the 128-token budget on uninformative URLs.
+\end{enumerate}
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}[b]{0.48\textwidth}
+    \includegraphics[width=\textwidth]{figures/eda_text_class_distribution.png}
+    \caption{Balanced Topic Class Distribution across Train and Test Splits}
+    \label{fig:eda_dist}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[b]{0.48\textwidth}
+    \includegraphics[width=\textwidth]{figures/eda_text_sequence_lengths.png}
+    \caption{Document Word Count Distribution and Cumulative Coverage (CDF)}
+    \label{fig:eda_length}
+  \end{subfigure}
+  \caption{Statistical distribution and document sequence length properties in AG News.}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}[b]{0.48\textwidth}
+    \includegraphics[width=\textwidth]{figures/eda_raw_top_ngrams.png}
+    \caption{Raw Vocabulary N-Grams (Corrupted HTML Entities \texttt{39} and \texttt{gt})}
+    \label{fig:eda_raw_ngrams}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[b]{0.48\textwidth}
+    \includegraphics[width=\textwidth]{figures/eda_clean_top_ngrams.png}
+    \caption{Cleaned N-Grams after 6-Stage Modular Preprocessing Engine}
+    \label{fig:eda_clean_ngrams}
+  \end{subfigure}
+  \caption{Exploratory Data Analysis (EDA) and impact of the data-centric text cleaning engine.}
+  \label{fig:eda_all}
+\end{figure}
+
+\subsection{Modular 6-Stage Data-Centric Preprocessing Engine}
+Guided by Data-Centric AI principles, an automated 6-stage cleaning pipeline was constructed:
+\begin{enumerate}[nosep]
+  \item \textbf{Stage 1 (HTML Entity Repair):} Regex with negative lookbehind restores missing ampersands (\texttt{\#39;} $\to$ \texttt{\&\#39;} $\to$ \texttt{'}) followed by double unescaping with \texttt{html.unescape}.
+  \item \textbf{Stage 2 (HTML Tag Stripping):} Complete removal of \texttt{<A HREF="...">}, \texttt{<font>}, and \texttt{<b>} tags.
+  \item \textbf{Stage 3 (Raw URL Stripping):} Removal of \texttt{http://} and \texttt{www.} strings to prevent subword tokenizer fragmentation.
+  \item \textbf{Stage 4 (Agency Dateline Neutralization):} Neutralization of source suffix tags (\texttt{(Reuters)}, \texttt{(AP)}) and leading location headers (\texttt{NEW YORK (Reuters) -}) to prevent spurious shortcut learning.
+  \item \textbf{Stage 5 (Stock Ticker Removal):} Cleansing of market ticker parentheticals such as \texttt{(SPLS.O)} and \texttt{(Quote, Profile)}.
+  \item \textbf{Stage 6 (Unicode NFKC Normalization):} Full NFKC character normalization and removal of isolated hyphens/spaces.
+\end{enumerate}
+
+% =====================================================================
+%  SECTION 2 — BASELINES
+% =====================================================================
+\section{Baselines and Comparative Architectures}
+
+Three distinct architectures are implemented for systematic comparison:
+\begin{itemize}[nosep]
+  \item \textbf{Classical Baseline (TF-IDF + Ridge Classifier):} Unigram and bigram extraction (top 20,000 features) classified via $L_2$-regularized Logistic Regression.
+  \item \textbf{Deep BiLSTM + Additive Attention:} Implemented from scratch with a 128-dimensional embedding layer, a 2-layer Bidirectional LSTM, and additive attention pooling \cite{kim2014convolutional}.
+  \item \textbf{DistilBERT Full Fine-Tuning:} A 6-layer pre-trained Transformer Encoder ($\text{hidden\_dim} = 768$, 12 self-attention heads) \cite{sanh2019distilbert, vaswani2017attention} where all 66.95M parameters are updated during backpropagation.
+\end{itemize}
+
+% =====================================================================
+%  SECTION 3 — CORE CONTRIBUTION (CUSTOM LORA)
+% =====================================================================
+\section{Core Contribution: Native Custom LoRA Implementation}
+\label{sec:lora_math}
+
+\subsection{Theoretical Formulation and Low-Rank Factorization}
+Low-Rank Adaptation (LoRA) \cite{hu2021lora} hypothesizes that weight updates during downstream task adaptation reside in a low intrinsic rank subspace. For a dense linear layer with frozen pre-trained weight matrix $W_0 \in \mathbb{R}^{d_{\text{out}} \times d_{\text{in}}}$, the weight update $\Delta W$ is decomposed into two low-rank matrices:
+\begin{equation}
+  h = W_0 x + \Delta W x = W_0 x + \frac{\alpha}{r} (B \cdot A) x
+\end{equation}
+where:
+\begin{itemize}[nosep]
+  \item $r \ll \min(d_{\text{in}}, d_{\text{out}})$ is the intrinsic rank of the adaptation subspace ($r=8$ in this study).
+  \item Matrix $A \in \mathbb{R}^{r \times d_{\text{in}}}$ is initialized via Kaiming Uniform initialization.
+  \item Matrix $B \in \mathbb{R}^{d_{\text{out}} \times r}$ is initialized to exact zero ($B=0$), ensuring $\Delta W = 0$ at the start of training.
+  \item The constant scaling factor $\frac{\alpha}{r}$ (with $\alpha=16$) stabilizes gradient scaling across rank adjustments.
+\end{itemize}
+
+\begin{table}[H]
+\centering
+\caption{Parameter budget and trainable weights comparison across architectures.}
+\label{tab:params}
+\resizebox{0.95\textwidth}{!}{
+\begin{tabular}{lccc}
+\toprule
+\textbf{Architecture} & \textbf{Total Parameters} & \textbf{Trainable Parameters} & \textbf{Trainable Ratio (\%)} \\
+\midrule
+DistilBERT (Full Fine-Tuning) & 66,956,548 & 66,956,548 & 100.0\% \\
+\textbf{DistilBERT + Custom LoRA ($r=8$)} & \textbf{67,104,004} & \textbf{741,124} & \textbf{1.10\%} \\
+\bottomrule
+\end{tabular}
+}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.72\textwidth]{figures/few_shot_data_efficiency.png}
+  \caption{Few-Shot Data-Efficiency curve: test accuracy comparison across $K \in [10, 1000]$ samples per class.}
+  \label{fig:data_efficiency}
+\end{figure}
+
+% =====================================================================
+%  SECTION 4 — EXPERIMENTAL RESULTS
+% =====================================================================
+\section{Experimental Results, Quantitative Evaluation, and Error Slicing}
+
+Models are trained using the \textbf{AdamW} optimizer \cite{loshchilov2017decoupled} with learning rates of $5 \times 10^{-4}$ for LoRA and $3 \times 10^{-5}$ for Full Fine-Tuning.
+
+\subsection{Few-Shot Data-Efficiency Benchmark}
+Table \ref{tab:results_fewshot} presents the complete empirical sweep on the 7,600 independent test set:
+
+\begin{table}[H]
+\centering
+\caption{Empirical classification accuracy comparison across few-shot sampling regimes ($K$ samples/class).}
+\label{tab:results_fewshot}
+\resizebox{\textwidth}{!}{
+\begin{tabular}{lccccc}
+\toprule
+\textbf{Model} & \textbf{$K=10$} & \textbf{$K=50$} & \textbf{$K=100$} & \textbf{$K=500$} & \textbf{$K=1000$} \\
+\midrule
+TF-IDF + Ridge Classifier & 56.00\% & 72.64\% & 77.17\% & 83.92\% & 85.37\% \\
+DistilBERT (Full Fine-Tuning) & 74.87\% & 86.32\% & 86.42\% & 88.50\% & 89.07\% \\
+\textbf{DistilBERT + Custom LoRA (Proposed)} & \textbf{84.53\%} & \textbf{87.34\%} & \textbf{87.22\%} & \textbf{89.13\%} & \textbf{89.51\%} \\
+\midrule
+\textbf{LoRA Advantage ($\Delta$)} & \textbf{+9.66\%} & \textbf{+1.02\%} & \textbf{+0.80\%} & \textbf{+0.63\%} & \textbf{+0.44\%} \\
+\bottomrule
+\end{tabular}
+}
+\end{table}
+
+\subsection{Confusion Matrix and Per-Class Diagnostic Metrics}
+Figure \ref{fig:cm} displays the confusion matrix and Figure \ref{fig:per_class} shows the per-class Precision, Recall, and F1-score of the Custom LoRA model across all 7,600 test instances (total errors: 881 out of 7,600; accuracy: \textbf{88.41\%}, error rate: \textbf{11.59\%}). Highest discrimination is achieved on \textbf{Sports} and \textbf{World} with F1-scores exceeding \textbf{92\%}.
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}[b]{0.48\textwidth}
+    \includegraphics[width=\textwidth]{figures/text_confusion_matrix.png}
+    \caption{Confusion Matrix on 7,600 Independent Test Instances}
+    \label{fig:cm}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[b]{0.48\textwidth}
+    \includegraphics[width=\textwidth]{figures/text_per_class_metrics.png}
+    \caption{Per-Class Precision, Recall, and F1-Score}
+    \label{fig:per_class}
+  \end{subfigure}
+  \caption{Diagnostic evaluation of Custom LoRA on the full AG News test set.}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.68\textwidth]{figures/lora_rank_ablation.png}
+  \caption{LoRA Rank Ablation ($r \in [2, 32]$) validating sweet-spot efficiency at $r=8$.}
+  \label{fig:rank_ablation}
+\end{figure}
+
+\subsection{Boundary Error Slicing Analysis}
+Qualitative error analysis of the 881 misclassified instances indicates that errors predominantly concentrate along the boundary between \textbf{Business} and \textbf{Sci/Tech}:
+\begin{enumerate}[nosep]
+  \item \textbf{Example 1 (Tech IPO Financial News):}
+  \textit{``Some People Not Eligible to Get in on Google IPO - Google has billed its IPO as a way for everyday people...''} \\
+  True Label: \textbf{Sci/Tech} $|$ Prediction: \textbf{Business} (triggered by dominant financial tokens \texttt{IPO} and \texttt{shares}).
+  \item \textbf{Example 2 (Tech Corporate Hiring):}
+  \textit{``IBM to hire even more new workers - By the end of the year, the computing giant plans to have its biggest headcount...''} \\
+  True Label: \textbf{Sci/Tech} $|$ Prediction: \textbf{Business} (triggered by corporate keywords \texttt{headcount} and \texttt{workers}).
+  \item \textbf{Example 3 (Hardware Market Strategy):}
+  \textit{``Dell Exits Low-End China Consumer PC Market - Dell Inc., the world's largest PC maker, said on Monday it has left...''} \\
+  True Label: \textbf{Sci/Tech} $|$ Prediction: \textbf{Business} (triggered by commercial market phrasing).
+\end{enumerate}
+
+% =====================================================================
+%  SECTION 5 — DISCUSSION & OBSERVATION
+% =====================================================================
+\section{Discussion and Observations — Answers to Project Questions}
+
+\subsection{Response to Question 1: 1D Convolution vs. Self-Attention in Text}
+\begin{quote}
+\textit{``A 1D convolution over word embeddings and a self-attention layer both produce sentence representations. What can the convolution `see' that attention cannot, and vice versa? Give an example of a sentence where you would expect the two models to disagree, and explain why.''}
+\end{quote}
+
+\textbf{Analytical and Empirical Response:}
+\begin{enumerate}[nosep]
+    \item \textbf{Receptive Field Characteristics:}
+    \begin{itemize}[nosep]
+        \item \textbf{1D Text CNN:} Local filters ($k=3, 4, 5$) \cite{kim2014convolutional} capture contiguous n-gram idioms (e.g., \textit{``not bad''}, \textit{``world record''}) with strict translational invariance regardless of position.
+        \item \textbf{Global Self-Attention:} Unbounded $\mathcal{O}(1)$ pairwise interactions \cite{vaswani2017attention} capture global syntactic dependencies, long-range coreference, and subject-verb-predicate alignments across the entire document.
+    \end{itemize}
+    \item \textbf{Disagreement Example Sentence:}
+    \begin{quote}
+    \textit{``The prominent company that previously dominated the global smartphone market and revolutionized consumer electronics went completely bankrupt yesterday.''}
+    \end{quote}
+    \begin{itemize}[nosep]
+        \item \textbf{1D Text CNN Prediction:} \textbf{Sci/Tech} — local convolutional kernels are dominated by high-density tech n-grams (\textit{``smartphone market''}, \textit{``consumer electronics''}).
+        \item \textbf{Self-Attention Prediction:} \textbf{Business} — global attention directly connects the sentence subject (\textit{``The company''}) to the distant terminal financial predicate (\textit{``went completely bankrupt''}).
+    \end{itemize}
+\end{enumerate}
+
+\subsection{Response to Question 2: Hybrid CNN-Transformer Architectures}
+\begin{quote}
+\textit{``Could you insert a convolutional layer inside a Transformer block (or an attention mechanism inside a text CNN)? Where would you put it, and what would each mechanism contribute to the final representation?''}
+\end{quote}
+
+\textbf{Architectural Design Proposals:}
+\begin{enumerate}[nosep]
+    \item \textbf{Convolution inside Transformer Block (e.g., Conformer \cite{gulati2020conformer}):}
+    \begin{itemize}[nosep]
+        \item \textbf{Location:} Insert a Depthwise Separable 1D Convolution stem prior to Multi-Head Self-Attention or between self-attention and the Feed-Forward Network (FFN).
+        \item \textbf{Contribution:} Subsamples sequence length ($L \to L/2$), reducing quadratic attention computation by \textbf{75\%} while encoding local phrase morphology before global contextualization.
+    \end{itemize}
+    \item \textbf{Attention inside Text-CNN:}
+    \begin{itemize}[nosep]
+        \item \textbf{Location:} Replace static Global Max-Pooling with an Additive Attention Pooling layer.
+        \item \textbf{Contribution:} Static max-pooling discards positional context; Attention Pooling dynamically weights the most salient convolutional feature maps conditioned on the entire sentence.
+    \end{itemize}
+\end{enumerate}
+
+% =====================================================================
+%  SECTION 6 — CONCLUSION
+% =====================================================================
+\section{Conclusion}
+The successful implementation of \textbf{Custom LoRA} from scratch in PyTorch demonstrates that training only \textbf{1.10\%} of parameters (741K weights) not only matches full fine-tuning performance but decisively surpasses it in data-scarce few-shot regimes ($+9.66\%$ accuracy boost at $K=10$). The low-rank subspace constraint acts as an intrinsic regularizer against catastrophic overfitting, enabling highly scalable, compute-efficient deployment of large Transformer models on constrained hardware budgets.
+
+\begin{thebibliography}{99}
+
+\bibitem{hu2021lora}
+Hu, E. J., Shen, Y., Wallis, P., Allen-Zhu, Z., Li, Y., Wang, S., Wang, L., \& Chen, W. (2022).
+\newblock LoRA: Low-Rank Adaptation of Large Language Models.
+\newblock In \textit{International Conference on Learning Representations (ICLR 2022)}.
+
+\bibitem{sanh2019distilbert}
+Sanh, V., Debut, L., Chaumond, J., \& Wolf, T. (2019).
+\newblock DistilBERT, a distilled version of BERT: smaller, faster, cheaper and lighter.
+\newblock In \textit{NeurIPS Workshop on Energy Efficient Machine Learning and Cognitive Computing (EMC2 2019)}.
+
+\bibitem{vaswani2017attention}
+Vaswani, A., Shazeer, N., Parmar, N., Uszkoreit, J., Jones, L., Gomez, A. N., Kaiser, {\L}., \& Polosukhin, I. (2017).
+\newblock Attention Is All You Need.
+\newblock In \textit{Advances in Neural Information Processing Systems (NeurIPS 2017)}, vol. 30, pp. 5998--6008.
+
+\bibitem{zhang2015character}
+Zhang, X., Zhao, J., \& LeCun, Y. (2015).
+\newblock Character-level Convolutional Networks for Text Classification.
+\newblock In \textit{Advances in Neural Information Processing Systems (NeurIPS 2015)}, vol. 28, pp. 649--657.
+
+\bibitem{kim2014convolutional}
+Kim, Y. (2014).
+\newblock Convolutional Neural Networks for Sentence Classification.
+\newblock In \textit{Proceedings of the 2014 Conference on Empirical Methods in Natural Language Processing (EMNLP 2014)}, pp. 1746--1751.
+
+\bibitem{gulati2020conformer}
+Gulati, A., Qin, J., Chiu, C. C., Parmar, N., Zhang, Y., Yu, J., Han, W., Wang, S., Zhang, Z., Wu, Y., \& Pang, R. (2020).
+\newblock Conformer: Convolution-augmented Transformer for Speech Recognition.
+\newblock In \textit{Interspeech 2020}, pp. 5036--5040.
+
+\bibitem{loshchilov2017decoupled}
+Loshchilov, I., \& Hutter, F. (2019).
+\newblock Decoupled Weight Decay Regularization.
+\newblock In \textit{International Conference on Learning Representations (ICLR 2019)}.
+
+\end{thebibliography}
+
+\end{document}

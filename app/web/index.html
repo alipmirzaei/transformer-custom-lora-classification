@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TF-1 News Classifier | DistilBERT + Custom LoRA</title>
+  <meta name="description" content="Interactive AI Text Classification Demo with DistilBERT + Custom PyTorch LoRA Adapters vs Classical TF-IDF Baseline on AG News.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;600&family=Inter:wght@300;400;500;600;700&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="glow-orb orb-1"></div>
+  <div class="glow-orb orb-2"></div>
+
+  <div class="container">
+    <!-- Header -->
+    <header class="header">
+      <div class="badge-wrapper">
+        <span class="pill-badge tech-badge">TF-1 Deep Learning Project</span>
+        <span class="pill-badge lora-badge">Custom LoRA ($r=8$)</span>
+        <span class="pill-badge params-badge">0.88% Trainable Params</span>
+      </div>
+      <h1 class="main-title">Transformer News Classifier</h1>
+      <p class="subtitle">
+        Fine-tuned <span class="highlight">DistilBERT with Custom PyTorch LoRA</span> vs <span class="highlight-alt">TF-IDF Baseline</span> on AG News dataset.
+      </p>
+    </header>
+
+    <!-- Interactive Flashcards Section -->
+    <section class="section-flashcards">
+      <div class="section-header">
+        <div class="section-title-group">
+          <span class="section-icon">⚡</span>
+          <h2 class="section-title">Quick Benchmark Flashcards</h2>
+        </div>
+        <p class="section-hint">Click any card below to load sample headline and run instant classification</p>
+      </div>
+
+      <div class="flashcards-grid" id="flashcardsGrid">
+        <!-- Flashcard 1 -->
+        <button class="flashcard-btn" data-category="World" data-text="United Nations Security Council passes new emergency resolution on international maritime security and safe navigation corridors in the Red Sea.">
+          <div class="card-header">
+            <span class="card-tag tag-world">🌐 World</span>
+            <span class="card-action">Click to test ➔</span>
+          </div>
+          <p class="card-text">"United Nations Security Council passes new emergency resolution on international maritime security..."</p>
+          <div class="card-footer">
+            <span class="target-label">Target: <strong>World News</strong></span>
+          </div>
+        </button>
+
+        <!-- Flashcard 2 -->
+        <button class="flashcard-btn" data-category="Sports" data-text="Real Madrid clinches a dramatic 3-1 victory in the Champions League quarterfinal thriller with two late counterattack goals.">
+          <div class="card-header">
+            <span class="card-tag tag-sports">⚽ Sports</span>
+            <span class="card-action">Click to test ➔</span>
+          </div>
+          <p class="card-text">"Real Madrid clinches a dramatic 3-1 victory in the Champions League quarterfinal thriller..."</p>
+          <div class="card-footer">
+            <span class="target-label">Target: <strong>Sports</strong></span>
+          </div>
+        </button>
+
+        <!-- Flashcard 3 -->
+        <button class="flashcard-btn" data-category="Business" data-text="Federal Reserve signals potential benchmark interest rate cuts as core inflation figures cool to 2.8 percent and job growth stabilizes.">
+          <div class="card-header">
+            <span class="card-tag tag-business">📈 Business</span>
+            <span class="card-action">Click to test ➔</span>
+          </div>
+          <p class="card-text">"Federal Reserve signals potential benchmark interest rate cuts as core inflation figures cool..."</p>
+          <div class="card-footer">
+            <span class="target-label">Target: <strong>Business & Economy</strong></span>
+          </div>
+        </button>
+
+        <!-- Flashcard 4 -->
+        <button class="flashcard-btn" data-category="Sci/Tech" data-text="OpenAI releases new reasoning model demonstrating breakthrough benchmark results in competitive mathematical Olympiads and software engineering.">
+          <div class="card-header">
+            <span class="card-tag tag-tech">🔬 Sci/Tech</span>
+            <span class="card-action">Click to test ➔</span>
+          </div>
+          <p class="card-text">"OpenAI releases new reasoning model demonstrating breakthrough benchmark results in competitive mathematical Olympiads..."</p>
+          <div class="card-footer">
+            <span class="target-label">Target: <strong>Sci/Tech</strong></span>
+          </div>
+        </button>
+
+        <!-- Flashcard 5 (Challenging Boundary) -->
+        <button class="flashcard-btn" data-category="Sci/Tech" data-text="Nvidia unveils its next-generation Blackwell AI supercomputing GPU architecture boasting 20 petaflops of FP4 tensor performance for frontier LLMs.">
+          <div class="card-header">
+            <span class="card-tag tag-tech">⚡ Hardware AI</span>
+            <span class="card-action">Click to test ➔</span>
+          </div>
+          <p class="card-text">"Nvidia unveils its next-generation Blackwell AI supercomputing GPU architecture boasting 20 petaflops..."</p>
+          <div class="card-footer">
+            <span class="target-label">Target: <strong>Sci/Tech</strong></span>
+          </div>
+        </button>
+
+        <!-- Flashcard 6 (Tricky Corporate Tech) -->
+        <button class="flashcard-btn" data-category="Business" data-text="Google parent company Alphabet announces a $70 billion stock buyback program and initiates its first-ever quarterly cash dividend for shareholders.">
+          <div class="card-header">
+            <span class="card-tag tag-business">💼 Finance / Tech</span>
+            <span class="card-action">Click to test ➔</span>
+          </div>
+          <p class="card-text">"Google parent company Alphabet announces a $70 billion stock buyback program and initiates dividend..."</p>
+          <div class="card-footer">
+            <span class="target-label">Target: <strong>Business</strong></span>
+          </div>
+        </button>
+      </div>
+    </section>
+
+    <!-- Custom Input Section -->
+    <section class="section-input">
+      <div class="input-card">
+        <div class="input-header">
+          <label for="headlineInput" class="input-label">
+            <span class="label-icon">✍️</span> Enter Custom News Text / Headline
+          </label>
+          <div class="char-counter" id="charCounter">0 chars | 0 words</div>
+        </div>
+
+        <div class="textarea-wrapper">
+          <textarea
+            id="headlineInput"
+            rows="3"
+            placeholder="Type or paste any English news headline or sentence here (e.g., 'SpaceX successfully launches Starship orbital flight test from Starbase facility...')"
+            spellcheck="false"
+          ></textarea>
+        </div>
+
+        <div class="input-actions">
+          <button id="clearBtn" class="btn btn-secondary" type="button">
+            <span>🗑️ Clear</span>
+          </button>
+          <button id="classifyBtn" class="btn btn-primary" type="button">
+            <span id="btnText">🚀 Classify Article</span>
+            <div id="btnSpinner" class="spinner hidden"></div>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Results Section -->
+    <section class="section-results hidden" id="resultsSection">
+      <div class="results-header">
+        <h2 class="results-title">Analysis & Classification Results</h2>
+        <span class="inference-time-badge" id="latencyBadge">⚡ Latency: -- ms</span>
+      </div>
+
+      <div class="models-comparison-grid">
+        <!-- Proposed SOTA Model Card -->
+        <div class="model-card hero-model-card">
+          <div class="model-card-header">
+            <div class="model-meta">
+              <span class="model-type-tag">PROPOSED INNOVATION</span>
+              <h3 class="model-name">DistilBERT + Custom LoRA</h3>
+              <p class="model-desc">Query & Value Low-Rank Adapters ($r=8, \alpha=16$)</p>
+            </div>
+            <div class="winner-badge">⭐ SOTA Model</div>
+          </div>
+
+          <div class="prediction-display">
+            <div class="pred-label-box" id="loraPredBox">
+              <span class="pred-category-icon" id="loraCategoryIcon">🏷️</span>
+              <div class="pred-text-group">
+                <span class="pred-subtext">Predicted Category</span>
+                <span class="pred-main-label" id="loraPredLabel">--</span>
+              </div>
+            </div>
+
+            <div class="confidence-gauge">
+              <div class="gauge-value" id="loraConfidenceVal">--%</div>
+              <div class="gauge-caption">Model Confidence</div>
+            </div>
+          </div>
+
+          <!-- Probability Distribution Bars -->
+          <div class="distribution-container">
+            <div class="distribution-title">Posterior Probability Distribution</div>
+            <div class="prob-bars" id="loraProbBars">
+              <!-- Dynamically populated via JS -->
+            </div>
+          </div>
+        </div>
+
+        <!-- Baseline Model Card -->
+        <div class="model-card baseline-model-card">
+          <div class="model-card-header">
+            <div class="model-meta">
+              <span class="model-type-tag baseline-tag">CLASSICAL BASELINE</span>
+              <h3 class="model-name">TF-IDF + Logistic Reg</h3>
+              <p class="model-desc">20,000 Unigrams & Bigrams with $L_2$ Regularization</p>
+            </div>
+            <div class="status-badge" id="baselineStatusBadge">MATCH ✓</div>
+          </div>
+
+          <div class="prediction-display">
+            <div class="pred-label-box" id="baselinePredBox">
+              <span class="pred-category-icon" id="baselineCategoryIcon">🏷️</span>
+              <div class="pred-text-group">
+                <span class="pred-subtext">Predicted Category</span>
+                <span class="pred-main-label" id="baselinePredLabel">--</span>
+              </div>
+            </div>
+
+            <div class="confidence-gauge">
+              <div class="gauge-value" id="baselineConfidenceVal">--%</div>
+              <div class="gauge-caption">Baseline Confidence</div>
+            </div>
+          </div>
+
+          <!-- Probability Distribution Bars -->
+          <div class="distribution-container">
+            <div class="distribution-title">TF-IDF Posterior Distribution</div>
+            <div class="prob-bars" id="baselineProbBars">
+              <!-- Dynamically populated via JS -->
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tokenization Subword Inspector -->
+      <div class="inspector-card">
+        <div class="inspector-header">
+          <div class="inspector-title-group">
+            <span class="inspector-icon">🔍</span>
+            <h3 class="inspector-title">WordPiece Subword Tokenization Breakdown</h3>
+          </div>
+          <span class="token-count-badge" id="tokenCountBadge">0 tokens</span>
+        </div>
+        <p class="inspector-desc">See how the pretrained transformer splits the raw text into subword units for self-attention.</p>
+        <div class="tokens-chips-wrapper" id="tokensWrapper">
+          <!-- Token chips inserted here -->
+        </div>
+      </div>
+    </section>
+
+    <!-- Footer -->
+    <footer class="footer">
+      <p>Deep Learning Course Project (Track TF-1) • SBU Data Mining Lab • PyTorch & Transformers</p>
+    </footer>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
