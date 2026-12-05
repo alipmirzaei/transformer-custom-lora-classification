@@ -88,7 +88,5 @@ jupyter lab transformer_text_classification.ipynb
 ---
 
 ## 👤 Author
-- **Ali Mirzaei** (Student ID: 404422172)
-- **Course:** Data Mining & Deep Learning — Spring 2026
-- **Instructor:** Dr. Hadi Farahani
-- **Department:** Computer Science and Engineering, Shahid Beheshti University
+- **Ali Mirzaei** — Graduate Researcher, Department of Computer Science and Engineering, Shahid Beheshti University (SBU)
+- [Website](https://alipmirzaei.github.io) · [GitHub](https://github.com/alipmirzaei)
